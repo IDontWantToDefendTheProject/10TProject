@@ -3,6 +3,10 @@ import matplotlib.image as mpimg
 from matplotlib.offsetbox import AnnotationBbox, OffsetImage
 import matplotlib.pyplot as plt
 import networkx as nx
+import multiprocessing as mp
+import os
+import matplotlib
+matplotlib.use("Agg")
 import pandas as pd
 import statistics
 import zipfile
@@ -217,20 +221,62 @@ class Analyzer:
     plt.tight_layout()
     plt.margins(0.1)
     plt.axis("on")
-    plt.show()
+    fig.savefig("graph.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
     return fig, ax
 
-def ADP(st):
+def ADP(st): #Поочерёдный запуск функций класса
     if st[-5:] != '.xlsx':
         st += '.xlsx'
     adp = Analyzer()
-    print('Думаю..\n')
+    print('\nДумаю..\n', flush=True)
     adp.load_from_excel(st)
     adp.draw()
     adp.print_report()
-    print('Нет иконок? проверьте положение logos.zip')
+    print('Нет иконок? проверьте положение logos.zip', flush=True)
 
-print('Введите название файла\nФайл и программа должны лежать в одной папке')
-file_name = input()
-ADP(file_name)
+def tryy(path, queue): #функция безопасного запуска ADP
+    try:
+        ADP(path)
+        queue.put(("ok", "graph.png"))
+    except Exception as exc:
+        queue.put(("err", exc))
+
+def exeptTE(path, timeout=20): #функция запуска таймера
+    queue = mp.Queue()
+    proc = mp.Process(target=tryy, args=(path, queue))
+    proc.start()
+    proc.join(timeout=timeout)
+
+    if proc.is_alive():
+        proc.terminate()
+        proc.join()
+        raise TimeoutError
+
+    status, payload = queue.get(timeout=1)
+
+    if status == "err":
+        raise payload
+    return payload
+
+if __name__ == '__main__':
+    print('Введите название файла\nФайл и программа должны лежать в одной папке')
+    while True:
+        try:
+            file_name = input()
+            img_path = exeptTE(file_name, timeout=20)
+            os.startfile(img_path)
+            break
+        except FileNotFoundError:
+            print('Файл не найден!\nПроверьте, что файл расположен рядом с программой и попробуйте снова')
+        except IndexError:
+            print('Ошибка индексации!\nВероятнее всего, ваша таблица неотформатированна\nОдин перевод - одна строка длиной 5 ячеек таблицы:\nИМЯ/АЙДИ ОТПРАВИТЕЛЯ, БАНК ОТПРАВИТЕЛЯ, ИМЯ/АЙДИ ПОЛУЧАТЕЛЯ, БАНК ПОЛУЧАТЕЛЯ, СУММА')
+        except TimeoutError:
+            print('Программа зависла!\nВероятнее всего, ваша таблица неотформатированна\nОдин перевод - одна строка длиной 5 ячеек таблицы:\nИМЯ/АЙДИ ОТПРАВИТЕЛЯ, БАНК ОТПРАВИТЕЛЯ, ИМЯ/АЙДИ ПОЛУЧАТЕЛЯ, БАНК ПОЛУЧАТЕЛЯ, СУММА')
+        except RuntimeError:
+            print('Программа сбилась в порядке!\nПопробуйте снова')
+        except Exception as err:
+            print(f'Сработала ошибка {type(err).__name__}! Проверьте расположение, название и форматирование файла')
+
+
 
